@@ -1,4 +1,4 @@
-import {gameReady, jobEvent, watchApply} from './analytics.js';
+import {track, gameReady, jobEvent, watchApply} from './analytics.js';
 import {openOffice} from './office.js';
 import {free,stops,desks,docks,loadingDock} from './grounds.js';
 import {T,scene,camera,avatar,setVest,parked,label,render,exitSign,shuttleSign,dockSigns,syncTruck} from './scene.js';
@@ -42,7 +42,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){watchSide
 function cancelActivity(){if(activity==='rest')me.g.position.set(21,0,7);activity=null}
 function startActivity(key){
  route=[];activity=key;activityStart=performance.now();
- if(key==='rest'){me.g.position.set(22.58,0,7);me.g.rotation.y=-Math.PI/2;}
+ if(key==='rest'){track('facility_interaction',{work_action:'rest_seat'});me.g.position.set(22.58,0,7);me.g.rotation.y=-Math.PI/2;}
  else if(key==='drink')me.g.rotation.y=Math.PI/2;
  else if(key==='scan'||key==='pack')me.g.rotation.y=-Math.PI/2;
 }
@@ -73,6 +73,7 @@ function recruitment(reason){
  el('content').querySelector('a').onclick=()=>el('panel').close();
 }
 function wardrobe(){
+ track('facility_interaction',{work_action:'wardrobe_enter'});
  route=[];
  const code=own.outfit??savedOutfit;
  panel('옷장','<form id="outfitForm"><fieldset><legend>캐릭터</legend>'+['남성','여성'].map((v,i)=>'<label><input type="radio" name="character" value="'+i+'" '+((code&1)===i?'checked':'')+'>'+v+'</label>').join('')+'</fieldset><fieldset><legend>작업 조끼</legend>'+[['blue','파랑','#185595'],['orange','주황','#ff792b'],['purple','보라','#884abc'],['burgundy','버건디','#842d47']].map(([v,n,c])=>'<label><input type="radio" name="vest" value="'+v+'" '+(v===(own.vest||chosenVest)?'checked':'')+'><i class="swatch" style="background:'+c+'"></i>'+n+'</label>').join('')+'</fieldset><fieldset><legend>방한·작업 장비</legend>'+[[2,'목장갑'],[4,'털귀마개']].map(([v,n])=>'<label><input type="checkbox" name="gear" value="'+v+'" '+(code&v?'checked':'')+'>'+n+'</label>').join('')+'</fieldset><button>착용하기</button></form>');
@@ -96,7 +97,7 @@ if(requested==='assign'&&local.duty===chosenDuty)jobEvent('job_complete','staff'
 if(requested==='dispatch'&&targetDock>=0&&bays[targetDock]?.boxes===12&&b.bays?.some(v=>v.bay===targetDock&&v.returns_at>b.now))jobEvent('job_complete','dispatch');
 if(requested==='dress'){savedOutfit=local.outfit;storage.set('world.outfit',String(local.outfit));storage.set('world.vest',local.vest);msg('옷장 설정을 저장했어요.')}
 if(requested==='assign')msg('담당 업무 · '+local.duty);if(requested==='lift'&&local.lift===own.lift)msg('다른 작업자가 지게차를 사용 중입니다');if(requested==='drop'&&own.cargo&&!local.cargo&&targetDock>=0){
- jobEvent('job_complete','drop');const quantity=own.cargo===2?4:1;origin.y=.82;
+ jobEvent('job_complete','drop');const quantity=own.cargo===2?4:1;track('boxes_shipped',{box_count:quantity,work_action:'drop',job_type:'loading'});origin.y=.82;
  msg(docks[targetDock].name+' 트럭에 '+quantity+'박스를 실었어요.');
 }if(!own.washed&&local.washed){jobEvent('job_complete','wash');msg('박스 세척을 마쳤어요.');}
 bays=docks.map((_,i)=>b.bays?.find(v=>v.bay===i)||{boxes:0,returns_at:0});
@@ -118,7 +119,9 @@ if(active in desks){route=[];openOffice(active,{panel,el,room,bays:()=>bays,peer
 else if(active==='wardrobe')wardrobe();
 
 else if(activities[active])startActivity(active);
-else if(active==='shuttle'){panel('귀가 셔틀 탑승','<p>오늘도 수고하셨어요. 센터로 돌아가 체험을 이어갈 수 있어요.</p>');el('dismiss').textContent='센터 입구로 돌아가기';route=[];el('panel').addEventListener('close',()=>walk(0,12),{once:true});}
+else if(active==='shuttle'){track('facility_interaction',{work_action:'shuttle_board'});
+ panel('실제로 근무해보기','<p>오늘 센터 체험은 어떠셨나요? 쿠팡 알바 지원 페이지에서 실제 근무 정보를 확인해 보세요.</p><a data-apply="shuttle_modal" class="apply" target="_blank" rel="noopener">실제 쿠팡 알바 지원하기</a>');
+ const apply=el('content').querySelector('[data-apply]');apply.href=el('sideApply').href;watchApply(apply);el('dismiss').textContent='센터 입구로 돌아가기';route=[];el('panel').addEventListener('close',()=>walk(0,12),{once:true});}
 else {if(active==='drop'||active==='dispatch')route=[];action=active}};function panel(title,body){el('dismiss').textContent='닫기';el('title').textContent=title;el('content').innerHTML=body;el('panel').showModal()}
 el('channel').onclick=()=>{panel('물류센터 선택',[1,2,3,4,room].filter((v,i,a)=>a.indexOf(v)===i).map(v=>'<button data-room="'+v+'">센터 '+v+'</button>').join(''));el('content').querySelectorAll('button').forEach(b=>b.onclick=()=>location.assign('?room='+b.dataset.room))};
 el('help').onclick=()=>panel('작업 안내','<p>박스 출고, 상품 스캔, 상품 포장 중 첫 작업을 마치면 지원 안내가 한 번 열립니다. 트럭에 12박스를 실으면 배송을 시작할 수 있어요. 세척은 빈손으로 체험하는 별도 업무입니다. 구역 안내에서 스캔대, 포장대, 휴게실, 자판기와 귀가 셔틀로 이동할 수 있어요.</p><p>입고 구역에서 박스를 들고 DOCK 01 또는 DOCK 02 표지판을 눌러 이동한 뒤 트럭에 실어 주세요. 노란 지게차에 탑승하면 한 번에 네 박스를 나를 수 있어요.</p><p>바닥을 클릭하거나 탭해 이동하고, 화면을 드래그해 둘러보세요. 같은 센터의 작업자와 아래 네 가지 표현으로 대화할 수 있어요.</p><p>비공식 물류센터 체험</p>');
@@ -131,6 +134,7 @@ while(route.length&&remaining>0){
  p.set(x,0,z);remaining-=d;route.shift();
 }
 ring.visible=moving;state(me,own,Date.now()+offset);if(activity&&now-activityStart>=activities[activity][3]){
+ if(activity==='drink')track('facility_interaction',{work_action:'drink_finished'});
  if(activity==='scan'||activity==='pack')jobEvent('job_complete',activity);
  if(activity==='scan'||activity==='pack')recruitment(activity==='scan'?'상품 스캔 작업':'상품 포장 작업');
  msg(activities[activity][2]);cancelActivity();

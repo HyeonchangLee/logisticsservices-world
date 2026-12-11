@@ -11,7 +11,7 @@ const jobFor = {
 };
 
 export function track(name, params = {}) {
-  window.gtag?.('event', name, {send_to:'G-X19Y70H8T1', ...params});
+  window.gtag?.('event', name, params);
 }
 export function gameReady() {
   if (!ready) { ready = true; track('game_ready'); }
@@ -58,3 +58,24 @@ function clicked(event) {
 }
 document.addEventListener('click', clicked, true);
 document.addEventListener('auxclick', clicked, true);
+
+// Report only newly elapsed foreground time, including the last partial interval.
+let visibleSince = document.hidden ? null : performance.now();
+let remainderMs = 0;
+function flushTime() {
+  if (visibleSince === null) return;
+  const now = performance.now();
+  remainderMs += now - visibleSince;
+  visibleSince = now;
+  const seconds = Math.floor(remainderMs / 1000);
+  remainderMs -= seconds * 1000;
+  if (seconds) track('game_stay', {visible_seconds:seconds});
+}
+function pauseTime() { flushTime(); visibleSince = null; }
+function resumeTime() {
+  if (!document.hidden && visibleSince === null) visibleSince = performance.now();
+}
+setInterval(flushTime, 60000);
+document.addEventListener('visibilitychange', () => document.hidden ? pauseTime() : resumeTime());
+window.addEventListener('pagehide', pauseTime);
+window.addEventListener('pageshow', resumeTime);
