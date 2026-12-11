@@ -1,0 +1,12 @@
+{
+  "name": "logisticsservices-world-kr",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "postgres": "3.4.7",
+    "three": "0.187.0"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}
