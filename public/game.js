@@ -1,3 +1,4 @@
+import {gameReady, jobEvent, watchApply} from './analytics.js';
 import {openOffice} from './office.js';
 import {free,stops,desks,docks,loadingDock} from './grounds.js';
 import {T,scene,camera,avatar,setVest,parked,label,render,exitSign,shuttleSign,dockSigns,syncTruck} from './scene.js';
@@ -34,6 +35,10 @@ chosenVest=storage.get('world.vest')||'blue';own.outfit=savedOutfit;own.vest=cho
 let pendingOutfit=savedOutfit,chosenDuty,crew=[];
 let offered=!!storage.get('world.shipping.offered');
 el('sideApply').hidden=!offered;
+const watchSidebar=()=>watchApply(el('sideApply'));
+watchSidebar();
+el('panel').addEventListener('close',watchSidebar);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){watchSidebar();watchApply(el('content').querySelector('[data-apply]'))}});
 function cancelActivity(){if(activity==='rest')me.g.position.set(21,0,7);activity=null}
 function startActivity(key){
  route=[];activity=key;activityStart=performance.now();
@@ -62,7 +67,8 @@ function recruitment(reason){
  if(offered||storage.get('world.shipping.offered')){offered=true;el('sideApply').hidden=false;return}
  offered=true;storage.set('world.shipping.offered','1');el('sideApply').hidden=false;
  if(el('panel').open)el('panel').close();
- panel('첫 작업 완료!', '<p>'+reason+'을 완료했어요. 실제 쿠팡 물류센터 알바에도 지원할 수 있어요.</p><a class="apply" target="_blank" rel="noopener" href="https://cls-coujob.coupang.com/?lptag=H_gametest">실제 쿠팡 알바 지원하고 급여받기</a>');
+ panel('첫 작업 완료!', '<p>'+reason+'을 완료했어요. 실제 쿠팡 물류센터 알바에도 지원할 수 있어요.</p><a data-apply="first_task_modal" class="apply" target="_blank" rel="noopener" href="https://cls-coujob.coupang.com/?lptag=H_gametest">실제 쿠팡 알바 지원하고 급여받기</a>');
+ watchApply(el('content').querySelector('a'));
  el('dismiss').textContent='게임 계속하기';
  el('content').querySelector('a').onclick=()=>el('panel').close();
 }
@@ -77,18 +83,22 @@ function missionStep(){return own.cargo?['DOCK 01로 이동',docks[0].x,docks[0]
 el('mission').onclick=()=>{const [,x,z]=missionStep();walk(x,z)};
 el('map').onclick=()=>{
  panel('구역 안내',Object.entries(stops).map(([key,[name]])=>'<button class="dest" data-stop="'+key+'">'+name+'</button>').join(''));
- for(const btn of el('content').querySelectorAll('.dest'))btn.onclick=()=>{el('panel').close();const [,x,z]=stops[btn.dataset.stop];walk(x,z)};
+ for(const btn of el('content').querySelectorAll('.dest'))btn.onclick=()=>{el('panel').close();jobEvent('job_select',btn.dataset.stop);const [,x,z]=stops[btn.dataset.stop];walk(x,z)};
 };
 async function sync(){if(busy)return;busy=true;try{
 if(!session){const r=await post({join:true,room,profile,outfit:savedOutfit,vest:storage.get('world.vest')||'blue'});if(!r.ok)throw Error();session=await r.json();room=session.room;el('channel').textContent='센터 '+String(room).padStart(2,'0')+' ▾';}
 const requested=action,expression=emote,origin=me.g.position.clone(),targetDock=loadingDock(origin.x,origin.z);action=undefined;emote=undefined;
 const r=await post({token:session.token,x:me.g.position.x,z:me.g.position.z,yaw:me.g.rotation.y,action:requested,vest:chosenVest,outfit:pendingOutfit,duty:chosenDuty,emote:expression});if(r.status===401){session=null;return}if(!r.ok)throw Error();const b=await r.json();offset=b.now-Date.now();
-const local=b.peers.find(p=>p.id===session.id);if(!local)throw Error();crew=b.peers;
+const local=b.peers.find(p=>p.id===session.id);if(!local)throw Error();crew=b.peers;gameReady();
+if(requested==='load'&&!own.cargo&&local.cargo)jobEvent('job_complete','load');
+if(requested==='lift'&&!own.lift&&local.lift)jobEvent('job_complete','lift');
+if(requested==='assign'&&local.duty===chosenDuty)jobEvent('job_complete','staff');
+if(requested==='dispatch'&&targetDock>=0&&bays[targetDock]?.boxes===12&&b.bays?.some(v=>v.bay===targetDock&&v.returns_at>b.now))jobEvent('job_complete','dispatch');
 if(requested==='dress'){savedOutfit=local.outfit;storage.set('world.outfit',String(local.outfit));storage.set('world.vest',local.vest);msg('옷장 설정을 저장했어요.')}
 if(requested==='assign')msg('담당 업무 · '+local.duty);if(requested==='lift'&&local.lift===own.lift)msg('다른 작업자가 지게차를 사용 중입니다');if(requested==='drop'&&own.cargo&&!local.cargo&&targetDock>=0){
- const quantity=own.cargo===2?4:1;origin.y=.82;
+ jobEvent('job_complete','drop');const quantity=own.cargo===2?4:1;origin.y=.82;
  msg(docks[targetDock].name+' 트럭에 '+quantity+'박스를 실었어요.');
-}if(!own.washed&&local.washed)msg('박스 세척을 마쳤어요.');
+}if(!own.washed&&local.washed){jobEvent('job_complete','wash');msg('박스 세척을 마쳤어요.');}
 bays=docks.map((_,i)=>b.bays?.find(v=>v.bay===i)||{boxes:0,returns_at:0});
 bays.forEach((bay,i)=>{
  const added=requested==='drop'&&own.cargo&&!local.cargo&&targetDock===i;
@@ -103,7 +113,8 @@ for(const [id,m] of others)if(!b.peers.some(p=>p.id===id)){scene.remove(m.g);cle
 document.querySelectorAll('[data-e]').forEach(btn=>btn.onclick=()=>{emote=+btn.dataset.e;msg(names[emote])});
 el('action').onclick=()=>{if(activity==='rest'){cancelActivity();me.g.position.set(21,0,7);return}
 if(activity)return;
-if(active in desks){route=[];openOffice(active,{panel,el,room,bays:()=>bays,peers:()=>crew,self:session?.id,storage,assign:d=>{chosenDuty=d;action='assign'}})}
+if(!(active==='lift'&&own.lift))jobEvent('job_start',active);
+if(active in desks){route=[];openOffice(active,{panel,el,room,bays:()=>bays,peers:()=>crew,self:session?.id,storage,jobEvent,assign:d=>{chosenDuty=d;action='assign'}})}
 else if(active==='wardrobe')wardrobe();
 
 else if(activities[active])startActivity(active);
@@ -120,6 +131,7 @@ while(route.length&&remaining>0){
  p.set(x,0,z);remaining-=d;route.shift();
 }
 ring.visible=moving;state(me,own,Date.now()+offset);if(activity&&now-activityStart>=activities[activity][3]){
+ if(activity==='scan'||activity==='pack')jobEvent('job_complete',activity);
  if(activity==='scan'||activity==='pack')recruitment(activity==='scan'?'상품 스캔 작업':'상품 포장 작업');
  msg(activities[activity][2]);cancelActivity();
 }
