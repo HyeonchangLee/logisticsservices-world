@@ -1,5 +1,5 @@
 // Count confirmed work separately from attempts. Context lasts for one game visit.
-let lastJob = 'none';
+let lastCompleted = 'none';
 let completions = 0;
 let ready = false;
 let engaged = false;
@@ -14,15 +14,17 @@ export function track(name, params = {}) {
   window.gtag?.('event', name, params);
 }
 export function gameReady() {
-  if (!ready) { ready = true; track('game_ready'); }
+  if (!ready) { ready = true; track('game_ready'); if (pendingInput) playInput(); }
 }
 export function jobEvent(name, action) {
   const job = jobFor[action];
   if (!job) return;
-  if (name !== 'job_select') lastJob = job;
+
   track(name, {job_type:job, work_action:action});
   if (name !== 'job_complete') return;
+  lastCompleted = job;
   completions++;
+  if (completions === 1) track('first_job_complete', {job_type:job, work_action:action});
   categories.add(job);
   if (!engaged && completions >= 2) {
     engaged = true;
@@ -30,7 +32,8 @@ export function jobEvent(name, action) {
   }
 }
 export function applyEvent(name, placement) {
-  track(name, {cta_placement:placement, job_type:lastJob, completed_tasks:completions});
+  track(name, {cta_placement:placement, job_type:lastCompleted, completed_tasks:completions,
+    boxes_at_cta: shipped, shipment_band: band(shipped)});
 }
 const viewed = new Set();
 const observer = 'IntersectionObserver' in window && new IntersectionObserver(entries => {
@@ -79,3 +82,50 @@ setInterval(flushTime, 60000);
 document.addEventListener('visibilitychange', () => document.hidden ? pauseTime() : resumeTime());
 window.addEventListener('pagehide', pauseTime);
 window.addEventListener('pageshow', resumeTime);
+
+
+// One visit = one page load. Count confirmed personal loads only.
+let shipped = 0;
+function band(n) {
+  return n >= 20 ? 'boxes_20_plus' : n >= 10 ? 'boxes_10_19' :
+    n >= 4 ? 'boxes_4_9' : n >= 1 ? 'boxes_1_3' : 'boxes_0';
+}
+export function recordShipment(quantity) {
+  const previous = band(shipped);
+  shipped += quantity;
+  track('boxes_shipped', {box_count:quantity, work_action:'drop', job_type:'loading'});
+  if (band(shipped) !== previous) track('shipment_milestone', {shipment_band:band(shipped)});
+}
+
+// Only foreground seconds within 30s of a recognized gameplay input.
+let pendingInput = false, started = false, cursor = null, until = 0, accumulated = 0;
+function accrue(now) {
+  if (cursor === null) return;
+  accumulated += Math.max(0, Math.min(now, until) - cursor);
+  cursor = now < until ? now : null;
+}
+function reportActive() {
+  accrue(performance.now());
+  const seconds = Math.floor(accumulated / 1000);
+  if (seconds) {
+    accumulated -= seconds * 1000;
+    track('game_play_time', {play_seconds:seconds});
+  }
+}
+export function playInput() {
+  if (document.hidden) return;
+  if (!ready) { pendingInput = true; return; }
+  if (!started) { started = true; track('game_start'); }
+  const now = performance.now();
+  accrue(now);
+  cursor = now;
+  until = now + 30000;
+}
+function stopActive() {
+  pendingInput = false;
+  reportActive();
+  cursor = null;
+}
+setInterval(reportActive, 30000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopActive(); });
+window.addEventListener('pagehide', stopActive);
