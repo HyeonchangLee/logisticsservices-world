@@ -16,3 +16,16 @@
 }
 
 #outfitForm fieldset{border:1px solid #ffffff40;border-radius:8px;margin:10px 0;padding:7px}#outfitForm label{display:inline-flex;align-items:center;padding:7px;gap:3px}#content input,#content select{font:inherit}#panel{max-height:85dvh;overflow:auto}
+
+#profileButton{position:fixed;top:102px;left:22px;display:flex;align-items:center;gap:7px;background:#142f3fee;color:white;border-radius:20px;padding:8px 13px;max-width:46vw}
+#profileButton b{color:#ffd573}
+#profileName{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#profileEdit{width:min(315px,70vw);margin-top:16px}
+#profileEdit p{font-size:13px;line-height:1.55;color:#d3e3ec}
+#profileEdit #nickError{color:#ffd37e}
+.pickName{display:flex;gap:6px;margin-top:8px}
+#profileEdit input{min-width:0;flex:1;padding:10px;border:0;border-radius:9px;font-size:16px;color:#143444}
+#profileEdit button{margin:0 4px 4px 0}
+#profileEdit #saveName{background:#ffd16b;color:#173543;padding-inline:22px}
+@media(max-width:760px){#profileButton{top:calc(80px + env(safe-area-inset-top));left:8px;font-size:13px;max-width:42vw}header{flex-wrap:wrap;padding:6px;left:8px;top:max(8px,env(safe-area-inset-top))}header .logo{display:none}header h1{font-size:14px}#channel{padding:7px;font-size:12px}#online{font-size:11px}}
+@media(max-width:370px){header .brand{display:none}}

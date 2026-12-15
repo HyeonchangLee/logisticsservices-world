@@ -1,3 +1,4 @@
+import {initProfile, validName} from './profile.js';
 import {track, gameReady, jobEvent, watchApply, playInput, recordShipment} from './analytics.js';
 import {openOffice} from './office.js';
 import {free,stops,desks,docks,loadingDock} from './grounds.js';
@@ -6,7 +7,14 @@ const el=id=>document.getElementById(id),canvas=el('world'),names=['반갑습니
 const me=avatar(),others=new Map();scene.add(me.g);me.g.position.set(0,0,4);
 let session,room=Number(new URLSearchParams(location.search).get('room'))||1,angle=.29,pitch=.66,zoom=17,emote,action,active='',moving=false,route=[],lastMsg,noticeTimer,busy=false;
 let own={lift:0,cargo:0},center=new T.Vector3(0,0,2),stamp=performance.now();
-const tag=label('나 · 작업자','#ffffff','#245d7b',1.8);me.g.add(tag);tag.position.y=2.55;
+function tagPlayer(m,name){
+ if(m.display===name)return;
+ if(m.tag){m.g.remove(m.tag);m.tag.material.map.dispose();m.tag.material.dispose();m.tag=null}
+ m.display=name;
+ if(!name)return;
+ m.tag=label(name,'#fff',m===me?'#176889':'#283e4d',Math.min(3.2,Math.max(1.6,name.length*.25+.35)));
+ m.g.add(m.tag);m.tag.position.y=2.55;
+}
 function msg(s){el('message').textContent=s;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>el('message').textContent='',3300)}
 const ring=new T.Mesh(new T.RingGeometry(.24,.34,32),new T.MeshBasicMaterial({color:0xffca45,side:T.DoubleSide}));ring.rotation.x=-Math.PI/2;scene.add(ring);ring.visible=false;
 function walk(x,z,userInput=true){if(!free(x,z))return;cancelActivity();const sx=Math.round(me.g.position.x),sz=Math.round(me.g.position.z),ex=Math.round(x),ez=Math.round(z);
@@ -27,6 +35,10 @@ function clearBubble(m){if(m.bubble){m.g.remove(m.bubble);m.bubble.material.map.
 const post=async b=>fetch('/api/world',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
 let offset=0,chosenVest,activity=null,activityStart=0;
 const storage={get(key){try{return localStorage.getItem(key)}catch{return null}},set(key,value){try{localStorage.setItem(key,value)}catch{}}};
+const nick=initProfile(storage,panel,msg,n=>tagPlayer(me,'나 · '+n));
+window.addEventListener('pagehide',e=>{
+ if(!e.persisted&&session&&crew.some(p=>p.id===session.id&&Object.hasOwn(p,'nickname')))fetch('/api/world',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({token:session.token,leave:true})}).catch(()=>{});
+});
 const profile=storage.get('world.shipping.profile')||crypto.randomUUID();
 storage.set('world.shipping.profile',profile);
 let savedOutfit=Number(storage.get('world.outfit')??-1);
@@ -87,15 +99,26 @@ el('map').onclick=()=>{
  for(const btn of el('content').querySelectorAll('.dest'))btn.onclick=()=>{el('panel').close();jobEvent('job_select',btn.dataset.stop);const [,x,z]=stops[btn.dataset.stop];walk(x,z)};
 };
 async function sync(){if(busy)return;busy=true;try{
-if(!session){const r=await post({join:true,room,profile,outfit:savedOutfit,vest:storage.get('world.vest')||'blue'});if(!r.ok)throw Error();session=await r.json();room=session.room;el('channel').textContent='센터 '+String(room).padStart(2,'0')+' ▾';}
+if(!session){const r=await post({join:true,nickname:nick.name,room,profile,outfit:savedOutfit,vest:storage.get('world.vest')||'blue'});if(!r.ok)throw Error();session=await r.json();room=session.room;el('channel').textContent='센터 '+String(room).padStart(2,'0')+' ▾';}
 const requested=action,expression=emote,origin=me.g.position.clone(),targetDock=loadingDock(origin.x,origin.z);action=undefined;emote=undefined;
-const r=await post({token:session.token,x:me.g.position.x,z:me.g.position.z,yaw:me.g.rotation.y,action:requested,vest:chosenVest,outfit:pendingOutfit,duty:chosenDuty,emote:expression});if(r.status===401){session=null;return}if(!r.ok)throw Error();const b=await r.json();offset=b.now-Date.now();
+const r=await post({token:session.token,nickname:nick.name,x:me.g.position.x,z:me.g.position.z,yaw:me.g.rotation.y,action:requested,vest:chosenVest,outfit:pendingOutfit,duty:chosenDuty,emote:expression});if(r.status===401){session=null;return}if(!r.ok)throw Error();const b=await r.json();offset=b.now-Date.now();
 const local=b.peers.find(p=>p.id===session.id);if(!local)throw Error();crew=b.peers;gameReady();
+nick.sync(Object.hasOwn(local,'nickname'));
+const counts=new Map();
+for(const p of crew){
+ p.base=p===local?nick.name:validName(p.nickname)?p.nickname:'작업자';
+ const key=p.base.toLowerCase();
+ counts.set(key,(counts.get(key)||0)+1);
+}
+for(const p of crew){
+ p.display=p.base+((counts.get(p.base.toLowerCase())>1||p.base==='작업자')?' #'+p.id:'');
+}
+tagPlayer(me,'나 · '+local.display);
 if(requested==='load'&&!own.cargo&&local.cargo)jobEvent('job_complete','load');
 if(requested==='lift'&&!own.lift&&local.lift)jobEvent('job_complete','lift');
 if(requested==='assign'&&local.duty===chosenDuty)jobEvent('job_complete','staff');
 if(requested==='dispatch'&&targetDock>=0&&bays[targetDock]?.boxes===12&&b.bays?.some(v=>v.bay===targetDock&&v.returns_at>b.now))jobEvent('job_complete','dispatch');
-if(requested==='dress'){savedOutfit=local.outfit;storage.set('world.outfit',String(local.outfit));storage.set('world.vest',local.vest);msg('옷장 설정을 저장했어요.')}
+if(requested==='dress'){nick.dress(own,local);savedOutfit=local.outfit;storage.set('world.outfit',String(local.outfit));storage.set('world.vest',local.vest);msg('옷장 설정을 저장했어요.')}
 if(requested==='assign')msg('담당 업무 · '+local.duty);if(requested==='lift'&&local.lift===own.lift)msg('다른 작업자가 지게차를 사용 중입니다');if(requested==='drop'&&own.cargo&&!local.cargo&&targetDock>=0){
  jobEvent('job_complete','drop');const quantity=own.cargo===2?4:1;recordShipment(quantity);origin.y=.82;
  msg(docks[targetDock].name+' 트럭에 '+quantity+'박스를 실었어요.');
@@ -108,8 +131,8 @@ bays.forEach((bay,i)=>{
 own=local;el('progress').textContent='내 출고 '+b.shipped+'박스';
 if(b.shipped>=1&&!offered)recruitment('박스 출고 작업');
 el('total').textContent=b.total;el('compactTotal').textContent=b.total;el('online').textContent='● '+b.peers.length+'명 접속';parked.visible=!b.peers.some(p=>p.lift);
-for(const p of b.peers){if(p.id===session.id)continue;let m=others.get(p.id);if(!m){m=avatar();m.g.position.set(p.x,0,p.z);scene.add(m.g);others.set(p.id,m)}m.p=p}
-for(const [id,m] of others)if(!b.peers.some(p=>p.id===id)){scene.remove(m.g);clearBubble(m);others.delete(id)}
+for(const p of b.peers){if(p.id===session.id)continue;let m=others.get(p.id);if(!m){m=avatar();m.g.position.set(p.x,0,p.z);scene.add(m.g);others.set(p.id,m)}tagPlayer(m,p.display);m.p=p}
+for(const [id,m] of others)if(!b.peers.some(p=>p.id===id)){scene.remove(m.g);clearBubble(m);tagPlayer(m,null);others.delete(id)}
 }catch{el('online').textContent='재연결 중'}finally{busy=false;setTimeout(sync,document.hidden?3000:650)}}
 document.querySelectorAll('[data-e]').forEach(btn=>btn.onclick=()=>{emote=+btn.dataset.e;msg(names[emote])});
 el('action').onclick=()=>{if(active)playInput();if(activity==='rest'){cancelActivity();me.g.position.set(21,0,7);return}
@@ -175,3 +198,4 @@ function officeInput(event) {
 }
 el('content').addEventListener('click', officeInput, true);
 el('content').addEventListener('input', officeInput, true);
+

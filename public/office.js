@@ -20,7 +20,10 @@ export function openOffice(key,{panel,el,room,bays,peers,self,assign,storage,job
    el('process').textContent=['반송 접수','검수 완료 처리','다음 문의 열기'][step];el('process').onclick=()=>{storage.set(storeKey,String(n+1));if(step===1)jobEvent('job_complete','returns');update()};}update();
  }else{
   panel('근무자 관리','<div id="roster"></div><label>내 담당 업무 <select id="duty">'+['현장','입고','출고','CS'].map(d=>'<option>'+d+'</option>').join('')+'</select></label><button id="assign">배정 저장</button>');
-  el('roster').innerHTML=peers().map(p=>'<p>'+(p.id===self?'나':'작업자 '+p.id)+' · '+(p.duty||'현장')+'</p>').join('');
+  el('roster').replaceChildren(...peers().map(p=>{
+    const row=document.createElement('p');row.textContent=(p.id===self?'나 · ':'')+p.display+' · '+(p.duty||'현장');return row;
+  }));
   el('duty').value=peers().find(p=>p.id===self)?.duty||'현장';el('assign').onclick=()=>{assign(el('duty').value);el('panel').close()};
  }
 }
+

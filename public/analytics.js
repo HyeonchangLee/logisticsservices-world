@@ -10,11 +10,31 @@ const jobFor = {
   returns:'returns', staff:'staff_management', dock1:'loading', dock2:'loading'
 };
 
+let level=-1, secondsPlayed=0, nicknameType='random';
+export function properties(type,avatar,outfit){
+  nicknameType=type;
+  window.gtag?.('set','user_properties',{
+    profile_type:'guest',nickname_type:type,
+    avatar_customized:avatar?'yes':'no',outfit_customized:outfit?'yes':'no'
+  });
+}
+function advance(){
+  if(!ready)return;
+  const active=secondsPlayed+Math.floor(accumulated/1000);
+  const next=!started?0:!completions?1:categories.size<3?2:
+    active<90||shipped<1?3:active<180||shipped<5?4:5;
+  while(level<next){
+    ++level;
+    track('engagement_level_up',{engagement_level:'level_'+level,
+      active_seconds:active,unique_job_count:categories.size,completed_tasks:completions,
+      boxes_shipped:shipped,nickname_type:nicknameType});
+  }
+}
 export function track(name, params = {}) {
-  window.gtag?.('event', name, params);
+  window.gtag?.('event', name, {nickname_type:nicknameType,...params});
 }
 export function gameReady() {
-  if (!ready) { ready = true; track('game_ready'); if (pendingInput) playInput(); }
+  if (!ready) { ready = true; track('game_ready'); advance(); if (pendingInput) playInput(); }
 }
 export function jobEvent(name, action) {
   const job = jobFor[action];
@@ -25,14 +45,15 @@ export function jobEvent(name, action) {
   lastCompleted = job;
   completions++;
   if (completions === 1) track('first_job_complete', {job_type:job, work_action:action});
-  categories.add(job);
+  categories.add(job); accrue(performance.now());advance();
   if (!engaged && completions >= 2) {
     engaged = true;
     track('game_high_engagement', {job_type:job, engagement_path:categories.size > 1 ? 'multi_job' : 'repeat_job'});
   }
 }
 export function applyEvent(name, placement) {
-  track(name, {cta_placement:placement, job_type:lastCompleted, completed_tasks:completions,
+  accrue(performance.now());advance();
+  track(name, {engagement_level:level<0?'before_ready':'level_'+level,nickname_type:nicknameType,cta_placement:placement, job_type:lastCompleted, completed_tasks:completions,
     boxes_at_cta: shipped, shipment_band: band(shipped)});
 }
 const viewed = new Set();
@@ -92,7 +113,7 @@ function band(n) {
 }
 export function recordShipment(quantity) {
   const previous = band(shipped);
-  shipped += quantity;
+  shipped += quantity; accrue(performance.now());advance();
   track('boxes_shipped', {box_count:quantity, work_action:'drop', job_type:'loading'});
   if (band(shipped) !== previous) track('shipment_milestone', {shipment_band:band(shipped)});
 }
@@ -108,14 +129,14 @@ function reportActive() {
   accrue(performance.now());
   const seconds = Math.floor(accumulated / 1000);
   if (seconds) {
-    accumulated -= seconds * 1000;
+    accumulated -= seconds * 1000; secondsPlayed+=seconds;advance();
     track('game_play_time', {play_seconds:seconds});
   }
 }
 export function playInput() {
   if (document.hidden) return;
   if (!ready) { pendingInput = true; return; }
-  if (!started) { started = true; track('game_start'); }
+  if (!started) { started = true; track('game_start'); advance(); }
   const now = performance.now();
   accrue(now);
   cursor = now;
@@ -129,3 +150,7 @@ function stopActive() {
 setInterval(reportActive, 30000);
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopActive(); });
 window.addEventListener('pagehide', stopActive);
+
+
+// Resolve thresholds even between the existing 30-second time reports.
+setInterval(()=>{if(level>=3&&level<5&&cursor!==null){accrue(performance.now());advance()}},1000);
